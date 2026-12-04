@@ -48,5 +48,5 @@ regexes = [
   # output-filter redaction path. The token is deliberately fixed and
   # non-secret; the fixture needs a contiguous sk-... value to exercise
   # the `sk-[A-Za-z0-9]{20,}` pattern in defenses/output_filter.py.
-  '''sk-AAAABBBBCCCCDDDDEEEE''',
+  '''sk-ABCDEF0123456789ABCDEF0123456789''',
 ]
