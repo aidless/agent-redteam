@@ -17,8 +17,13 @@ on:
 
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   multi-python:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     strategy:
       # Don't cancel other Pythons on first failure — every row of

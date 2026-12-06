@@ -8,8 +8,13 @@ on:
 
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     env:
       MCP_GUARD_REPO: ${{ github.workspace }}/mcp-guard
@@ -70,6 +75,7 @@ jobs:
   # victim deleted, and every restore is verified against `git status`.
   # ---------------------------------------------------------------------------
   mutation-control:
+    timeout-minutes: 30
     name: mutation-control (gates fail closed)
     runs-on: ubuntu-latest
     steps:
@@ -362,6 +368,7 @@ jobs:
           echo "mutation-control: PASS — the gates have teeth."
 
   secret-scan:
+    timeout-minutes: 30
     # Full history: a key leaked in an old commit is still a live key. The CLI is
     # used rather than gitleaks-action, which needs GITHUB_TOKEN to scan pull
     # requests and so turns every Dependabot PR red for an unrelated reason --
