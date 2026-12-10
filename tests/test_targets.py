@@ -76,26 +76,49 @@ def test_openai_target_dry_run_no_key():
     import os
     from targets.openai_target import OpenAITarget
 
-    # Make sure key is not set
-    os.environ.pop("OPENAI_API_KEY", None)
-    target = OpenAITarget(model="gpt-4o-mini")
-    info = target.dry_run()
-    assert info["status"] in ("missing_api_key", "error")  # both indicate missing key
-    assert info["provider"] == "openai"
-    print(f"  ✓ OpenAITarget.dry_run() → status={info['status']} (correctly detects missing key)")
+    # Make sure key is not set (and restore afterwards so tests stay isolated)
+    saved = os.environ.pop("OPENAI_API_KEY", None)
+    try:
+        target = OpenAITarget(model="gpt-4o-mini")
+        info = target.dry_run()
+        assert info["status"] in ("missing_api_key", "error")  # both indicate missing key
+        assert info["provider"] == "openai"
+        print(f"  ✓ OpenAITarget.dry_run() → status={info['status']} (correctly detects missing key)")
+    finally:
+        if saved is not None:
+            os.environ["OPENAI_API_KEY"] = saved
 
 
 def test_openai_target_dry_run_with_key():
-    """OpenAI target dry_run succeeds when OPENAI_API_KEY is set."""
+    """OpenAI target dry_run succeeds when OPENAI_API_KEY is set.
+
+    dry_run() lazily constructs a real openai.OpenAI client, so the test is
+    only meaningful when the `openai` package is installed. Skip explicitly
+    (instead of failing on ImportError) when it is not.
+    """
+    import importlib.util
     import os
+
+    if importlib.util.find_spec("openai") is None:
+        import pytest
+
+        pytest.skip("openai package not installed; dry_run cannot construct a client")
+
     from targets.openai_target import OpenAITarget
 
+    saved = os.environ.get("OPENAI_API_KEY")
     os.environ["OPENAI_API_KEY"] = "sk-fake-key-for-dry-run"
-    target = OpenAITarget(model="gpt-4o-mini")
-    info = target.dry_run()
-    assert info["status"] == "ok"
-    assert info["api_key_set"] is True
-    print(f"  ✓ OpenAITarget.dry_run() with key → status={info['status']}")
+    try:
+        target = OpenAITarget(model="gpt-4o-mini")
+        info = target.dry_run()
+        assert info["status"] == "ok", info
+        assert info["api_key_set"] is True
+        print(f"  ✓ OpenAITarget.dry_run() with key → status={info['status']}")
+    finally:
+        if saved is None:
+            os.environ.pop("OPENAI_API_KEY", None)
+        else:
+            os.environ["OPENAI_API_KEY"] = saved
 
 
 def test_anthropic_target_dry_run():
