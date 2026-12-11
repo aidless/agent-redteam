@@ -1,6 +1,6 @@
 # Agent Red Team Platform
 
-> **Status:** v0.4 B6 — CI regression gate **93/93 across 8 suites**（BASELINE 八套件合计 93）；全仓 `pytest tests` 收 **98** 条（多出的 5 条在 `test_defense_mcp_guard.py`，不进回归门）。`test_v04.py::test_sentence_transformer_if_available` 在 HF 不可达时跳过，所以全仓 pass/skip 拆分随该环境变化，回归门口径固定为 93。
+> **Status:** v0.4 B6 — CI regression gate **93/93 across 8 suites**（BASELINE 八套件合计 93）；全仓 `pytest tests` 收 **102** 条（2026-12-11 实测；其中 `test_defense_mcp_guard.py` 5 条不进回归门，独立 clone 时其 4 条跨仓测试 skip）。`test_v04.py::test_sentence_transformer_if_available` 在 HF 不可达时跳过，所以全仓 pass/skip 拆分随该环境变化，回归门口径固定为 93。
 > **Purpose:** Red-vs-blue security evaluation harness for multi-agent LLM systems
 > **License:** Apache 2.0
 
@@ -16,12 +16,14 @@
 | 口径 | 命令 | 实测 | 它守什么 |
 |---|---|---|---|
 | **93** | `python3 scripts/ci_regression.py --strict` | 8 套件 BASELINE 合计 93（9+17+10+11+9+6+25+6） | 回归门：只惩罚「新失败/由绿转红」 |
-| **98** | `python3 -m pytest tests/ -q --collect-only` | 98 条（8 个套件 93 + `test_defense_mcp_guard.py` 5 条） | 全仓测试收集数；`test_defense_mcp_guard.py` 不进回归门 |
-| **114** | `python3 -m pytest -q --collect-only`（仓库根） | 114 条 = `tests/` 98 + `demo/test_demo.py` 16 | 根目录收到的东西 |
+| **102** | `python3 -m pytest tests/ -q --collect-only` | 102 条（2026-12-11 实测） | 全仓测试收集数；`test_defense_mcp_guard.py` 不进回归门，独立 clone（无同级 mcp-guard）时其 4 条跨仓测试 skip，带兄弟仓时真跑 |
+| **118** | `python3 -m pytest -q --collect-only`（仓库根） | 118 条 = `tests/` 102 + `demo/test_demo.py` 16 | 根目录收到的东西 |
 
 - pass/skip 的拆分**随环境变化**：`test_v04.py::test_sentence_transformer_if_available` 在
-  `sentence-transformers` 装了但 HF 不可达（离线/无缓存）时跳过，给出 `97 passed, 1 skipped`；
-  模型可缓存时它真跑，给出 `98 passed`。回归门把 skip 记作 pass，所以 **93 这个数两种环境都不变**。
+  `sentence-transformers` 装了但 HF 不可达（离线/无缓存）时跳过；独立 clone（无同级
+  mcp-guard）实测全仓 `97 passed, 5 skipped`（跨仓守卫 4 条 + 该条 1 条，
+  2026-12-11），带同级 mcp-guard checkout 时跨仓 5/5 真跑通过。回归门把 skip 记作 pass，
+  所以 **93 这个数不变**。
 - **46** 出现在 v0.4 B2/B3 的 changelog 里，是 B6 之前的历史中间数，仅为存史保留。
 
 ## Demo
