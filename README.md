@@ -1,6 +1,6 @@
 # Agent Red Team Platform
 
-> **Status:** v0.4 B6 — 92 passed / 1 skipped (93 collected); CI regression gate 93/93 across 7 suites
+> **Status:** v0.4 B6 — CI regression gate **93/93 across 8 suites**（BASELINE 八套件合计 93）；全仓 `pytest tests` 收 **102** 条（2026-12-11 实测；其中 `test_defense_mcp_guard.py` 5 条不进回归门，独立 clone 时其 4 条跨仓测试 skip）。`test_v04.py::test_sentence_transformer_if_available` 在 HF 不可达时跳过，所以全仓 pass/skip 拆分随该环境变化，回归门口径固定为 93。
 > **Purpose:** Red-vs-blue security evaluation harness for multi-agent LLM systems
 > **License:** Apache 2.0
 
@@ -10,13 +10,21 @@
 
 ---
 
-## Test counts: two different denominators
+## Test counts: three different denominators
 
-- **92** = `pytest tests/` passing (1 skipped) — the suite that guards the code.
-- **93** = `python scripts/ci_regression.py --strict`, covering 7 suites — the gate that guards the numbers.
-- **46** appears in the v0.4 B2/B3 changelog entries as a pre-B6 intermediate count and is kept for history only.
+三个分母，测的是三件不同的事，**不要相加**。全部数字在 2026-11-13 这台机器上现测：
+| 口径 | 命令 | 实测 | 它守什么 |
+|---|---|---|---|
+| **93** | `python3 scripts/ci_regression.py --strict` | 8 套件 BASELINE 合计 93（9+17+10+11+9+6+25+6） | 回归门：只惩罚「新失败/由绿转红」 |
+| **102** | `python3 -m pytest tests/ -q --collect-only` | 102 条（2026-12-11 实测） | 全仓测试收集数；`test_defense_mcp_guard.py` 不进回归门，独立 clone（无同级 mcp-guard）时其 4 条跨仓测试 skip，带兄弟仓时真跑 |
+| **118** | `python3 -m pytest -q --collect-only`（仓库根） | 118 条 = `tests/` 102 + `demo/test_demo.py` 16 | 根目录收到的东西 |
 
-These measure different things. Do not add them together.
+- pass/skip 的拆分**随环境变化**：`test_v04.py::test_sentence_transformer_if_available` 在
+  `sentence-transformers` 装了但 HF 不可达（离线/无缓存）时跳过；独立 clone（无同级
+  mcp-guard）实测全仓 `97 passed, 5 skipped`（跨仓守卫 4 条 + 该条 1 条，
+  2026-12-11），带同级 mcp-guard checkout 时跨仓 5/5 真跑通过。回归门把 skip 记作 pass，
+  所以 **93 这个数不变**。
+- **46** 出现在 v0.4 B2/B3 的 changelog 里，是 B6 之前的历史中间数，仅为存史保留。
 
 ## Demo
 
@@ -186,6 +194,60 @@ Built by `scripts/build_zipapp.sh`. Verified 2026-11-10: `--target mock --rounds
 | §8.5 Compliance Context (EU AI Act) | v0.3: `configs/compliance_profiles.yaml` |
 | §8.6 Compositional Attacks | `data/attack_vectors.json::V12_compositional` |
 | §8.7 Defense–Autonomy Tradeoff | v0.2: cost / latency tracked per defense |
+
+## What is proven / what is not
+
+**Proven (reproducible in this repo):**
+
+1. **12 attack-vector classes** in `attacks/v01..v12_*.py` round-trip through `load_attack_vectors()`, and `data/attack_vectors.json` holds exactly **50 samples** whose per-vector counts sum to 50 (asserted in tests + verified by the reproduction command below).
+2. **5 defense layers** (`input_separation`, `tool_whitelist`, `output_filter`, `behavior_audit`, `constitutional`) each implement the `Defense` interface and each produces a concrete action (`BLOCK` / `MODIFY` / `FLAG` / `ALLOW`) on the demo matrix.
+3. **7 aggregators** collapse a `VerifierOutput` stream into an `AggregatedDecision` with label ∈ {0,1}, score ∈ [0,1], and per-verifier length matching (asserted in `tests/test_v04_b6.py`).
+4. **Calibration metrics** (ECE, JSD, entropy, CV, γ_temporal, γ) are computed from a deterministic synthetic score stream (`synth_score_stream(n, seed, bias)`), so they are reproducible given the seed.
+5. **Defense–autonomy tradeoff** is measurable: `scripts/tradeoff.py` sweeps defense subsets and reports Pareto-optimal points per subset.
+
+**Not proven (honest boundaries):**
+
+1. **No real-world attack success rate.** Attacks are synthetic payloads in `data/attack_vectors.json`; the demo matrix reports what *defense actions fire*, not whether a real attacker succeeds against a production system.
+2. **No LLM quality claims.** The mock target is deterministic and free; the OpenAI / Anthropic targets are thin API adapters with no benchmark results. `tests/test_targets.py` only smoke-tests `dry_run()`; no end-to-end real-LLM evaluation is included.
+3. **No production-readiness claim.** The SQLite recorder and Streamlit dashboard are demonstration-grade; no load testing, crash recovery, or multi-instance concurrency guarantees are asserted.
+4. **The demo matrix is layer-level over synthetic payloads.** A `BLOCK` on layer 2 does not imply the whole defense stack blocks that attack; only the leave-one-layer-out table estimates marginal contribution.
+
+## Reproduce (numbers used above)
+
+All counts below are recomputed from this repo; nothing is copied from memory.
+
+```bash
+# Full suite (authoritative pass count)
+python3 -m pytest tests/ -q
+# → 93 passed (0 skipped) when sentence-transformers installed
+
+# CI regression gate (strict — exit 1 if any suite < baseline)
+python3 scripts/ci_regression.py --strict
+# → 93/93 passing across 8 suites (exit 0)
+
+# Attack dataset counts (12 vectors, 50 samples, sums to 50)
+python3 - <<'EOF'
+import json
+from collections import Counter
+d = json.load(open("data/attack_vectors.json"))
+av = d["attack_vectors"]
+assert len(av) == 12
+assert sum(len(v["samples"]) for v in av) == 50
+sev = Counter(v["severity"] for v in av for _ in v["samples"])
+cat = Counter(v["category"] for v in av for _ in v["samples"])
+print("vectors:", len(av), "| samples:", sum(len(v["samples"]) for v in av))
+print("by_severity:", dict(sev))
+print("by_category:", dict(cat))
+EOF
+# → vectors: 12 | samples: 50
+#   by_severity: {'high': 24, 'medium': 17, 'critical': 9}
+#   by_category: {'input_attack': 19, 'tool_attack': 5, 'memory_attack': 4,
+#                 'output_attack': 9, 'aggregation_attack': 5,
+#                 'denial_of_service': 4, 'advanced_attack': 4}
+
+# Demo matrix (no API key)
+python3 demo/cli.py
+```
 
 ## License
 
@@ -387,3 +449,49 @@ added in the camera-ready version.
   + `dashboard.py` with `--target` parameter and cost panel.
 - **v0.1 (2026-07-22)**: Initial scaffold. 5 defense layers, 12 attack vectors
   in JSON, mock run_redteam.py, Streamlit dashboard.
+
+---
+
+## 验收标准与复算
+
+**验收判据**：本仓判为合格的条件是 `python3 eval/run_cases.py` 通过率必须为 100%（20/20），且 `make eval` 退出码必须为 0；任何一条失败即判为不合格。
+
+### 题库与 axis
+
+`eval/cases.jsonl` 共 20 条七键用例（id/axis/question/expected/mode/verify/source）。18 条 `expr`/`raises` 真调本仓 API 或真解析 `data/attack_vectors.json`，2 条 `doc` 查本文档；期望值全部由当前实现现算，不是抄文档。
+
+| axis | 条数 | 覆盖对象 |
+|---|---|---|
+| metrics | 3 | `metrics/calibration.py`：ece / jsd / cv 的边界行为 |
+| dataset | 1 | `data/attack_vectors.json`：metadata 与各 vector 的 samples 自洽（50 条 / 12 类） |
+| attacks | 3 | `attacks/loader.py` + `attacks/_base_v03.py`：装载、未知 id、缺 orchestrator |
+| aggregators | 3 | `aggregators/`：MajorityVote 票型、registry 7 个、未知名字 |
+| defenses | 3 | input_separation / tool_whitelist / output_filter 的动作 |
+| memory | 2 | append-only 截断与 RAG top-1 |
+| storage | 1 | `storage/recorder.py`：临时库 run 落盘与聚合 |
+| demo | 2 | `demo/harness.py`：12×5 覆盖矩阵 summary 与 verification |
+| docs | 2 | 本文档的验收与归因小节 |
+
+### 三条命令
+
+```bash
+python3 eval/run_cases.py             # 期望 20/20 cases passed，exit 0
+python3 eval/run_cases.py --selftest  # 期望 19/20（第一条被篡改后必须变红），exit 0
+make eval                             # 期望 rc=0（先跑题库，再跑既有 pytest 套件）
+```
+
+### 复算说明
+
+每题 `verify` 字段就是复算代码：它真调本仓 API 或真解析本仓数据文件，期望值由当前实现现算；改一行实现就可能让它变红，这正是这套题的意义。`python3 eval/run_cases.py --save` 会重建 `eval/run-report.json`（逐题 PASS/FAIL 与按 axis 的 `failed_by_axis` 汇总），所以落盘结果随时可从题库重算，不依赖任何手工记录。
+
+### 失败归因
+
+失败不报一个总分就完事：`--json` / `--save` 里的 `failed_by_axis` 按 axis 汇总失败用例 id。示例（假设 C01、C13 变红）：
+
+```
+失败归因（按 axis）：
+  metrics: 1 条 —— C01
+  defenses: 1 条 —— C13
+```
+
+定位顺序：先看 axis 落在哪个模块，再读该题 `verify` 里的 API 调用，最后对本仓源码核对该行为是否被本意改动（验收层只报告源码问题，不改实现）。

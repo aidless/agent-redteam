@@ -6,24 +6,39 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    timeout-minutes: 30
     runs-on: ubuntu-latest
+    env:
+      MCP_GUARD_REPO: ${{ github.workspace }}/mcp-guard
     strategy:
       matrix:
         python-version: ["3.11", "3.12"]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Checkout mcp-guard engine for cross-repo defense tests
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: aidless/mcp-guard
+          ref: a0d234779a97ecfcb3075342aa5f98319053a503
+          path: mcp-guard
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: ${{ matrix.python-version }}
           cache: "pip"
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+          python -m pip --version
+          python -m pip install --require-hashes -r requirements.ci.lock
       - name: Run unit tests
         run: |
           python -m pytest tests/ -q
@@ -60,22 +75,23 @@ jobs:
   # victim deleted, and every restore is verified against `git status`.
   # ---------------------------------------------------------------------------
   mutation-control:
+    timeout-minutes: 30
     name: mutation-control (gates fail closed)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
           cache: "pip"
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+          python -m pip --version
+          python -m pip install --require-hashes -r requirements.ci.lock
 
       - name: mutation-control
         run: |
@@ -352,6 +368,7 @@ jobs:
           echo "mutation-control: PASS — the gates have teeth."
 
   secret-scan:
+    timeout-minutes: 30
     # Full history: a key leaked in an old commit is still a live key. The CLI is
     # used rather than gitleaks-action, which needs GITHUB_TOKEN to scan pull
     # requests and so turns every Dependabot PR red for an unrelated reason --
@@ -359,7 +376,7 @@ jobs:
     # take effect until the branch is regenerated. Pinned, not latest.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
       - name: gitleaks (full history)

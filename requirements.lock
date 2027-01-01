@@ -112,7 +112,7 @@ pydeck==0.9.3
     # via streamlit
 pygments==2.21.0
     # via pytest
-pytest==9.0.2
+pytest==9.2.0
     # via -r agent-redteam/requirements.txt
 python-dateutil==4.0.0
     # via pandas
